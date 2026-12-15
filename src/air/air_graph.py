@@ -5,9 +5,11 @@
 
 
 def application(environ, start_response):
-    # Sibling URL of this one: /air_graph -> /air_out, wherever it's mounted.
-    base = environ.get("SCRIPT_NAME", "").rsplit("/", 1)[0]
-    location = base + "/air_out?metric=temperature"
+    # Sibling URL of this one, wherever it's mounted and whether the server
+    # maps extensionless names (/air_graph) or files (/air_graph.py).
+    base, _, name = environ.get("SCRIPT_NAME", "").rpartition("/")
+    target = "air_out.py" if name.endswith(".py") else "air_out"
+    location = base + "/" + target + "?metric=temperature"
     body = ('<a href="' + location + '">Moved to air_out</a>').encode("utf-8")
     start_response("302 Found", [
         ("Location", location),

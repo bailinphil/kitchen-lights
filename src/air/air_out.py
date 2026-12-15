@@ -185,9 +185,14 @@ def application(environ, start_response):
     fmt = params.get("format", ["html"])[0]
     if fmt == "html":
         # The page reads its own metric/window/unit settings in the browser.
-        with open(PAGE_PATH, "rb") as page:
-            return respond(start_response, "200 OK", page.read(),
-                           "text/html; charset=utf-8")
+        try:
+            with open(PAGE_PATH, "rb") as page:
+                html = page.read()
+        except OSError:
+            return respond(start_response, "500 Internal Server Error",
+                           "air_out.html is missing; deploy it next to air_out.py",
+                           "text/plain")
+        return respond(start_response, "200 OK", html, "text/html; charset=utf-8")
     if fmt not in ("json", "csv", "latest"):
         return respond(start_response, "400 Bad Request",
                        "format must be html, json, csv or latest", "text/plain")
