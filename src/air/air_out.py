@@ -1,6 +1,6 @@
 # Serves the kitchen air quality readings that air_in.py stores.
 #
-#     air_out                         every reading in one HTML table
+#     air_out                         the interactive page (air_out.html)
 #     air_out?format=json&window=7d   readings in time buckets, for the page's charts
 #     air_out?format=csv&window=7d    every raw reading in the window, as a download
 #     air_out?format=latest           the newest reading, for the e-ink home dashboard
@@ -15,6 +15,7 @@ import csv
 import io
 import json
 import math
+import os
 import sys
 import time
 from datetime import datetime
@@ -24,6 +25,9 @@ import MySQLdb
 
 sys.path.append("/home/plight/air/")
 from privateMysqlConfig import read_user, read_pass
+
+# The page is a static file that sits next to this script.
+PAGE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "air_out.html")
 
 # query-string name (as air_in receives them) -> readings column
 FIELDS = {
@@ -153,67 +157,6 @@ def raw_csv(cursor, window):
     return out.getvalue()
 
 
-def legacy_table_page(cursor):
-    """The original page: every reading in one table. Replaced by
-    air_out.html in the next change."""
-
-    cursor.execute("select * from readings")
-    rows = cursor.fetchall()
-
-    output = """<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Air Quality Readings</title>
-</head>
-<body>
-<table>
-<tr>
-    <th>when</th>
-    <th>Temperature (sensor 41)</th>
-    <th>Temperature (sensor 55)</th>
-    <th>CO2</th>
-    <th>Humidity (sensor 41)</th>
-    <th>Humidity (sensor 55)</th>
-    <th>Particulate 1.0</th>
-    <th>Particulate 2.5</th>
-    <th>Particulate 4.0</th>
-    <th>Particulate 10</th>
-    <th>VOC</th>
-    <th>NOX</th>
-    <th>Temperature</th>
-    <th>Humidity</th>
-</tr>
-"""
-    for row in rows:
-        output += f"""<tr>
-    <td>{row[1]}</td>
-    <td>{row[2]}</td>
-    <td>{row[3]}</td>
-    <td>{row[4]}</td>
-    <td>{row[5]}</td>
-    <td>{row[6]}</td>
-    <td>{row[7]}</td>
-    <td>{row[8]}</td>
-    <td>{row[9]}</td>
-    <td>{row[10]}</td>
-    <td>{row[11]}</td>
-    <td>{row[12]}</td>
-    <td>{round((row[2]+row[3])/2.0,2)}</td>
-    <td>{round((row[5]+row[6])/2.0,2)}</td>
-</tr>
-
-"""
-
-
-    output += """
-
-</body>
-</html>
-"""
-    return output
-
-
 def respond(start_response, status, body, content_type, extra_headers=()):
     if isinstance(body, str):
         body = body.encode("utf-8")
@@ -227,12 +170,10 @@ def application(environ, start_response):
     params = parse_qs(environ.get("QUERY_STRING", ""))
     fmt = params.get("format", ["html"])[0]
     if fmt == "html":
-        db = connect()
-        try:
-            page = legacy_table_page(db.cursor())
-        finally:
-            db.close()
-        return respond(start_response, "200 OK", page, "text/html; charset=utf-8")
+        # The page reads its own metric/window/unit settings in the browser.
+        with open(PAGE_PATH, "rb") as page:
+            return respond(start_response, "200 OK", page.read(),
+                           "text/html; charset=utf-8")
     if fmt not in ("json", "csv", "latest"):
         return respond(start_response, "400 Bad Request",
                        "format must be html, json, csv or latest", "text/plain")
