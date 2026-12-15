@@ -62,6 +62,67 @@ bool SplitUrl(const String& url, String& host, String& path) {
 // the droplet is ever rebuilt.
 IPAddress server_ip(161, 35, 100, 35);
 
+// The server's clock, as Unix seconds, learned from the Date header of our own
+// HTTP responses, plus the millis() at which we learned it. Signed air reports
+// carry a timestamp that the server checks against its own clock, so the
+// server is the one clock we need to agree with; reading it off responses we
+// already get every 30s avoids depending on NTP and on DNS (issue #4).
+// Written and read only by the network task. 0 means "not synced yet".
+uint32_t server_epoch_at_sync = 0;
+unsigned long millis_at_server_sync = 0;
+
+// Days since 1970-01-01 for a proleptic Gregorian date (month 1-12). From
+// Howard Hinnant's days_from_civil, which is exact for every date we'll see.
+int32_t DaysFromCivil(int32_t y, uint32_t m, uint32_t d) {
+  y -= m <= 2;
+  const int32_t era = (y >= 0 ? y : y - 399) / 400;
+  const uint32_t yoe = (uint32_t)(y - era * 400);
+  const uint32_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  const uint32_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return era * 146097 + (int32_t)doe - 719468;
+}
+
+// Parse an HTTP Date value ("Mon, 14 Dec 2026 22:14:28 GMT", always GMT per
+// RFC 9110) into Unix seconds. Returns false if it doesn't look like one.
+bool ParseHttpDate(const char* value, uint32_t& epoch) {
+  char weekday[4], month[4];
+  int day, year, hour, minute, second;
+  if (sscanf(value, " %3s, %d %3s %d %d:%d:%d", weekday, &day, month, &year,
+             &hour, &minute, &second) != 7) {
+    return false;
+  }
+  static const char kMonths[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+  const char* found = strstr(kMonths, month);
+  if (found == nullptr || strlen(month) != 3 || (found - kMonths) % 3 != 0) {
+    return false;
+  }
+  const uint32_t month_number = (found - kMonths) / 3 + 1;
+  if (year < 2024 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60) {
+    return false;
+  }
+  epoch = (uint32_t)DaysFromCivil(year, month_number, day) * 86400u
+          + hour * 3600u + minute * 60u + second;
+  return true;
+}
+
+// Called for each response header line; resyncs the clock on a Date header.
+void MaybeSyncServerClock(const String& header_line) {
+  if (!header_line.substring(0, 5).equalsIgnoreCase("Date:")) return;
+  uint32_t epoch;
+  if (ParseHttpDate(header_line.c_str() + 5, epoch)) {
+    server_epoch_at_sync = epoch;
+    millis_at_server_sync = millis();
+  }
+}
+
+// The server's current time in Unix seconds, extrapolated from the last sync.
+// Returns false until the first response has been seen.
+bool CurrentServerEpoch(uint32_t& now) {
+  if (server_epoch_at_sync == 0) return false;
+  now = server_epoch_at_sync + (millis() - millis_at_server_sync) / 1000;
+  return true;
+}
+
 // HTTP GET against the cached server IP, bypassing DNS in the request path. We
 // can't use HTTPClient here: it derives the Host header from the connect target
 // and ignores any Host we set, but the server is name-based virtual-hosted and
@@ -102,6 +163,7 @@ bool HttpGetViaCachedIp(const String& url, String* payload) {
   while (client.connected() || client.available()) {
     String line = client.readStringUntil('\n');
     if (line.length() <= 1) break;  // just the trailing '\r' -> end of headers
+    MaybeSyncServerClock(line);
     if ((long)(millis() - deadline) >= 0) { client.stop(); return false; }
   }
 
@@ -273,7 +335,52 @@ void EnqueueAirReport(const String& air_url) {
   }
 }
 
+// HMAC-SHA256 of `message` under AIR_HMAC_KEY, as 64 lowercase hex characters.
+// Returns an empty string if mbedTLS reports an error.
+String AirReportSignature(const String& message) {
+  const char* key = AIR_HMAC_KEY;
+  uint8_t mac[32];
+  if (mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
+                      (const unsigned char*)key, strlen(key),
+                      (const unsigned char*)message.c_str(), message.length(),
+                      mac) != 0) {
+    return String();
+  }
+  char hex[sizeof(mac) * 2 + 1];
+  for (size_t i = 0; i < sizeof(mac); ++i) {
+    snprintf(hex + i * 2, 3, "%02x", mac[i]);
+  }
+  return String(hex);
+}
+
+// Append "&ts=<server time>&sig=<hmac>" to an air report URL. The signature
+// covers the whole query string before "&sig=", readings and timestamp both,
+// so a captured request can't be replayed with altered values; the server
+// also rejects any timestamp that is stale or not newer than the last one it
+// accepted. Returns false (leaving the URL unchanged) if we can't sign yet.
+bool SignAirReport(String& air_url) {
+  uint32_t now;
+  if (!CurrentServerEpoch(now)) return false;
+  const int query_start = air_url.indexOf('?');
+  if (query_start < 0) return false;
+  String signed_url = air_url + "&ts=" + String(now);
+  const String signature = AirReportSignature(signed_url.substring(query_start + 1));
+  if (signature.length() == 0) return false;
+  air_url = signed_url + "&sig=" + signature;
+  return true;
+}
+
 void SendAirReport(String air_url) {
+  // Sign here on the network task, right before sending, so the timestamp is
+  // fresh even if the report sat in the queue for a while.
+  if (!SignAirReport(air_url)) {
+    // Only expected in the first ~30s after boot, before the first weather
+    // fetch has told us the server's time. Not a network failure, so it isn't
+    // counted in the Net: XX% readout.
+    Serial.println("[HTTP] air report dropped: no server time yet to sign it with");
+    return;
+  }
+
   bool succeeded = false;
   // wait for WiFi connection
   if ((wifi_multi.run() == WL_CONNECTED)) {

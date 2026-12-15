@@ -56,6 +56,17 @@ TaskHandle_t network_task_handle = NULL;
 struct AirReport {
   char url[384];
 };
+
+#if IS_AIR_SENSOR_ENABLED
+// Air reports are signed with HMAC-SHA256 so the server only accepts readings
+// from this device. The key is a shared secret: it lives here in the
+// (gitignored) network_credentials.h and, on the server, as air_hmac_key in
+// privateMysqlConfig.py. See SendAirReport() in network.ino and src/air/air_in.py.
+#include "mbedtls/md.h"
+#ifndef AIR_HMAC_KEY
+#error "Define AIR_HMAC_KEY in network_credentials.h; it must match air_hmac_key on the server."
+#endif
+#endif // IS_AIR_SENSOR_ENABLED
 #endif // IS_WIFI_ENABLED
 
 #if IS_AIR_SENSOR_ENABLED
