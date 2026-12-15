@@ -1,9 +1,3 @@
-# Source - https://stackoverflow.com/a
-
-# Posted by hewi, modified by community. See post 'Timeline' for change history
-
-# Retrieved 2025-12-25, License - CC BY-SA 4.0
-
 # Receives air quality readings from the kitchen-lights ESP32 and stores them.
 #
 # Each request must be signed. The device sends
