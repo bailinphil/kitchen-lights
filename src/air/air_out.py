@@ -5,8 +5,10 @@
 #     air_out?format=csv&window=7d    every raw reading in the window, as a download
 #     air_out?format=latest           the newest reading, for the e-ink home dashboard
 #
-# window is one of WINDOWS below. json also takes tz, the viewer's UTC offset
-# in seconds, so day-long buckets start at the viewer's midnight.
+# window is one of WINDOWS below. Buckets of an hour or more follow the
+# database's local wall clock (at_time is a local DATETIME), so a daily bucket
+# runs midnight to midnight across DST changes. That assumes the server's
+# time zone is the kitchen's.
 #
 # Needs read_user and read_pass in /home/plight/air/privateMysqlConfig.py.
 # Range queries on at_time want an index; see add_at_time_index.sql.
@@ -93,7 +95,21 @@ def round_or_none(value):
     return round(value, 2) if math.isfinite(value) else None
 
 
-def bucketed(cursor, window, tz_offset):
+def bucket_expression(bucket):
+    """SQL for the Unix time of the start of at_time's bucket. bucket is one
+    of BUCKETS, never request input, so it is safe to put in the SQL."""
+    if bucket < HOUR:
+        return "floor(unix_timestamp(at_time) / {0}) * {0}".format(bucket)
+    if bucket < DAY:
+        hours = bucket // HOUR
+        return ("unix_timestamp(timestamp(date(at_time)) + interval "
+                "floor(hour(at_time) / {0}) * {0} hour)".format(hours))
+    days = bucket // DAY
+    return ("unix_timestamp(from_days(to_days(at_time) - "
+            "mod(to_days(at_time), {0})))".format(days))
+
+
+def bucketed(cursor, window):
     now = int(time.time())
     start = window_start(cursor, window, now)
     result = {"window": window, "fields": list(FIELDS), "end": now}
@@ -104,17 +120,15 @@ def bucketed(cursor, window, tz_offset):
         return result
 
     bucket = pick_bucket(max(now - start, 1))
-    # Buckets are aligned to the viewer's local clock (tz_offset), so a
-    # day-long bucket runs midnight to midnight where they are.
     aggregates = []
     for column in FIELDS.values():
         aggregates += ["avg({0})".format(column), "min({0})".format(column),
                        "max({0})".format(column)]
-    sql = ("select floor((unix_timestamp(at_time) + %s) / %s) * %s - %s as bucket_start, "
+    sql = ("select " + bucket_expression(bucket) + " as bucket_start, "
            "count(*), " + ", ".join(aggregates) + " "
            "from readings where at_time >= from_unixtime(%s) "
            "group by bucket_start order by bucket_start")
-    cursor.execute(sql, (tz_offset, bucket, bucket, tz_offset, start))
+    cursor.execute(sql, (start,))
     rows = cursor.fetchall()
 
     result.update(start=start, bucket=bucket,
@@ -182,17 +196,11 @@ def application(environ, start_response):
         return respond(start_response, "400 Bad Request",
                        "window must be one of: " + ", ".join(WINDOWS), "text/plain")
 
-    try:
-        tz_offset = int(params.get("tz", ["0"])[0])
-    except ValueError:
-        tz_offset = 0
-    tz_offset = max(-14 * HOUR, min(14 * HOUR, tz_offset))
-
     db = connect()
     try:
         cursor = db.cursor()
         if fmt == "json":
-            body = json.dumps(bucketed(cursor, window, tz_offset), separators=(",", ":"))
+            body = json.dumps(bucketed(cursor, window), separators=(",", ":"))
             return respond(start_response, "200 OK", body, "application/json",
                            [("Cache-Control", "max-age=60")])
         if fmt == "latest":

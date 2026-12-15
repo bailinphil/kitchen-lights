@@ -260,8 +260,8 @@ const params = new URLSearchParams(location.search);
 const state = {
   metric: METRICS[params.get("metric")] ? params.get("metric") : "co2",
   window: WINDOWS.some(([w]) => w === params.get("window")) ? params.get("window") : "24h",
-  unit: params.get("unit") === "C" || params.get("unit") === "F" ? params.get("unit")
-        : (localStorage.getItem("air-unit") || "F"),
+  unit: ["C", "F"].includes(params.get("unit")) ? params.get("unit")
+        : localStorage.getItem("air-unit") === "C" ? "C" : "F",
   hidden: {},   // metric -> Set of hidden fields
   data: null,   // bucketed response for state.window
   latest: null,
@@ -584,7 +584,8 @@ function renderChart() {
   const plotWidth = Math.max(10, width - margin.left - margin.right);
 
   const start = data.start, end = data.end;
-  const xOf = (t) => margin.left + ((t + data.bucket / 2 - start) / (end - start)) * plotWidth;
+  // Points sit mid-bucket, kept inside the window for the partial buckets at each end.
+  const xOf = (t) => margin.left + ((Math.min(end, Math.max(start, t + data.bucket / 2)) - start) / (end - start)) * plotWidth;
   const yOf = (v) => margin.top + (1 - (v - y.min) / (y.max - y.min)) * plotHeight;
 
   // Grid and axis.
@@ -822,18 +823,28 @@ async function fetchJson(query) {
   return response.json();
 }
 
+function applyData(data) {
+  $("chart").classList.remove("loading");
+  showError(null);
+  state.data = data;
+  state.hoverIndex = null;
+  renderChart();
+}
+
 async function loadWindow(force) {
   const key = state.window;
+  // Every call takes a new token, so a response for a window the viewer has
+  // since left (including a cached switch) is never drawn.
+  const token = ++loadToken;
   const cached = cache.get(key);
   if (cached && !force && Date.now() - cached.at < 60000) {
-    state.data = cached.data; renderChart(); return;
+    applyData(cached.data);
+    return;
   }
-  const token = ++loadToken;
   $("chart").classList.add("loading");  // keep the old frame while loading
   let data;
   try {
-    const tz = -new Date().getTimezoneOffset() * 60;
-    data = await fetchJson("format=json&window=" + encodeURIComponent(key) + "&tz=" + tz);
+    data = await fetchJson("format=json&window=" + encodeURIComponent(key));
   } catch (err) {
     if (token === loadToken) {
       $("chart").classList.remove("loading");
@@ -842,11 +853,7 @@ async function loadWindow(force) {
     return;
   }
   cache.set(key, { at: Date.now(), data });
-  if (token !== loadToken) return;
-  $("chart").classList.remove("loading");
-  showError(null);
-  state.data = data;
-  renderChart();
+  if (token === loadToken && key === state.window) applyData(data);
 }
 
 async function loadLatest() {
