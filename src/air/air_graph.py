@@ -32,14 +32,14 @@ def application(environ, start_response):
     df["Humidity"] = (df["humidity41"] + df["humidity55"]) / 2.0
 
     # turn the data into a graph
-    fig = px.line(df, x="at_time", y="Temperature", title="Basic Line Plot")
+    fig = px.line(df, x="at_time", y="Temperature", title="Kitchen temperature (average of both sensors)")
     graph_div = fig.to_html(full_html=False, include_plotlyjs="cdn")
 
     output = """<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Air Quality Readings UPDATED</title>
+  <title>Air Quality Readings</title>
 </head>
 <body>
 """

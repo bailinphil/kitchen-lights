@@ -22,7 +22,7 @@ def application(environ, start_response):
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Air Quality Readings UPDATED</title>
+  <title>Air Quality Readings</title>
 </head>
 <body>
 <table>
@@ -32,7 +32,7 @@ def application(environ, start_response):
     <th>Temperature (sensor 55)</th>
     <th>CO2</th>
     <th>Humidity (sensor 41)</th>
-    <th>Humidity (sensor 55></th>
+    <th>Humidity (sensor 55)</th>
     <th>Particulate 1.0</th>
     <th>Particulate 2.5</th>
     <th>Particulate 4.0</th>
