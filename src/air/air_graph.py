@@ -43,25 +43,6 @@ def application(environ, start_response):
   <title>Air Quality Readings UPDATED</title>
 </head>
 <body>
-<table>
-<th>
-    <th>when</th>
-    <th>Temperature (sensor 41)</th>
-    <th>Temperature (sensor 55)</th>
-    <th>CO2</th>
-    <th>Humidity (sensor 41)</th>
-    <th>Humidity (sensor 55></th>
-    <th>Particulate 1.0</th>
-    <th>Particulate 2.5</th>
-    <th>Particulate 4.0</th>
-    <th>Particulate 10</th>
-    <th>VOC</th>
-    <th>NOX</th>
-    <th>Temperature</th>
-    <th>Humidity</th>
-    <th>Particulate</th>
-</th>
-</table>
 """
     output += f"""
     {graph_div}
