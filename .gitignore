@@ -38,3 +38,6 @@ Icon
 Network Trash Folder
 Temporary Items
 .apdisk
+
+# Local copies of server config, kept out of the repo
+/deploy/
