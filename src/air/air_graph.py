@@ -1,67 +1,17 @@
-import pandas as pd
-from sqlalchemy import create_engine
-import sys
-sys.path.append("/home/plight/air/")
-from privateMysqlConfig import read_user, read_pass
-import plotly.express as px
+# The old temperature graph. air_out now draws every chart, so this sends
+# old links and bookmarks there, opened on the temperature chart. A 302
+# rather than a 301, so browsers don't cache it forever in case this URL
+# is ever reused.
 
-# Source - https://stackoverflow.com/a
-
-# Posted by hewi, modified by community. See post 'Timeline' for change history
-
-# Retrieved 2025-12-25, License - CC BY-SA 4.0
 
 def application(environ, start_response):
-
-    # 1. Define your MySQL connection details
-    host = "localhost"  # Or your server IP
-    port = "3306"       # Default MySQL port
-    database = "air"
-    table_name = "readings"
-    
-    # 2. Create the connection engine
-    # Format: mysql+pymysql://username:password@host:port/database
-    connection_string = f"mysql+pymysql://{read_user}:{read_pass}@{host}:{port}/{database}"
-    engine = create_engine(connection_string)
-    
-    # 3. Read the entire table into a DataFrame
-        
-    query = f"SELECT * FROM {table_name}"
-    df = pd.read_sql(query, con=engine)
-    df["Temperature"] = (df["temp55"] + df["temp41"]) / 2.0
-    df["Humidity"] = (df["humidity41"] + df["humidity55"]) / 2.0
-
-    # turn the data into a graph
-    fig = px.line(df, x="at_time", y="Temperature", title="Kitchen temperature (average of both sensors)")
-    graph_div = fig.to_html(full_html=False, include_plotlyjs="cdn")
-
-    output = """<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Air Quality Readings</title>
-</head>
-<body>
-"""
-    output += f"""
-    {graph_div}
-
-</body>
-</html>
-"""
-
-
-
-
-    status = '200 OK'
-    output = output.encode('utf-8')
-    response_headers = [('Content-type', 'text/html'),
-                  ('Content-Length', str(len(output)))]
-    start_response(status, response_headers)
-    return [output]
-
-
-if __name__ == "__main__":
-    st_resp = lambda a, b: ""
-    out = application(None, st_resp)
-    print(out[0].decode())
+    # Sibling URL of this one: /air_graph -> /air_out, wherever it's mounted.
+    base = environ.get("SCRIPT_NAME", "").rsplit("/", 1)[0]
+    location = base + "/air_out?metric=temperature"
+    body = ('<a href="' + location + '">Moved to air_out</a>').encode("utf-8")
+    start_response("302 Found", [
+        ("Location", location),
+        ("Content-Type", "text/html; charset=utf-8"),
+        ("Content-Length", str(len(body))),
+    ])
+    return [body]
