@@ -30,7 +30,6 @@ def application(environ, start_response):
     df = pd.read_sql(query, con=engine)
     df["Temperature"] = (df["temp55"] + df["temp41"]) / 2.0
     df["Humidity"] = (df["humidity41"] + df["humidity55"]) / 2.0
-    df["Particulate"] = (df["particulate1p0"] + df["particulate2p5"] + df["particulate4p0"] + df["particulate10"]) / 4.0
 
     # turn the data into a graph
     fig = px.line(df, x="at_time", y="Temperature", title="Basic Line Plot")

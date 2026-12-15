@@ -41,7 +41,6 @@ def application(environ, start_response):
     <th>NOX</th>
     <th>Temperature</th>
     <th>Humidity</th>
-    <th>Particulate</th>
 </tr>
 """
     for row in rows:
@@ -60,7 +59,6 @@ def application(environ, start_response):
     <td>{row[12]}</td>
     <td>{round((row[2]+row[3])/2.0,2)}</td>
     <td>{round((row[5]+row[6])/2.0,2)}</td>
-    <td>{round((row[7]+row[8]+row[9]+row[10])/4.0,2)}</td>
 </tr>
 
 """
