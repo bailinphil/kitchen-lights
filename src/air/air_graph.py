@@ -5,29 +5,6 @@ sys.path.append("/home/plight/air/")
 from privateMysqlConfig import read_user, read_pass
 import plotly.express as px
 
-# 1. Define your MySQL connection details
-host = "localhost"  # Or your server IP
-port = "3306"       # Default MySQL port
-database = "air"
-table_name = "readings"
-
-# 2. Create the connection engine
-# Format: mysql+pymysql://username:password@host:port/database
-connection_string = f"mysql+pymysql://{read_user}:{read_pass}@{host}:{port}/{database}"
-engine = create_engine(connection_string)
-
-# 3. Read the entire table into a DataFrame
-query = f"SELECT * FROM {table_name}"
-df = pd.read_sql(query, con=engine)
-df["Temperature"] = (df["temp55"] + df["temp41"]) / 2.0
-df["Humidity"] = (df["humidity41"] + df["humidity55"]) / 2.0
-df["Particulate"] = (df["particulate1p0"] + df["particulate2p5"] + df["particulate4p0"] + df["particulate10"]) / 4.0
-#df["Particulates"] = 
-
-# turn the data into a graph
-fig = px.line(df, x="at_time", y="Temperature", title="Basic Line Plot")
-graph_div = fig.to_html(full_html=True, include_plotlyjs="cdn")
-
 # Source - https://stackoverflow.com/a
 
 # Posted by hewi, modified by community. See post 'Timeline' for change history
